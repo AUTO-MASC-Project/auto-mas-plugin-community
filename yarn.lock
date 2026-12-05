@@ -21,7 +21,7 @@ __metadata:
     vite: "npm:8.3.8"
     vue: "npm:3.5.46"
   peerDependencies:
-    "@auto-mas/plugin-sdk": 0.1.0
+    "@auto-mas/plugin-sdk": ~0.1.0
   languageName: unknown
   linkType: soft
 
