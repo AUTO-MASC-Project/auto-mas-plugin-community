@@ -1,0 +1,75 @@
+{
+  "name": "@auto-mas/auto-mas-plugin-community",
+  "version": "0.2.3",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "mas-development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "keywords": [
+    "auto-mas-plugin"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "AUTO-MAS community Cordis component",
+  "mas": {
+    "hidden": false,
+    "category": "information",
+    "description": {
+      "zh": "集中管理游戏社区账号、角色信息和签到",
+      "en": "Manage game community accounts, character information, and check-ins"
+    }
+  },
+  "autoMas": {
+    "id": "community",
+    "abi": 1,
+    "views": [
+      "community",
+      "community-qr",
+      "community-gacha",
+      "community-sms",
+      "community-calendar",
+      "community-archives",
+      "community-endfield"
+    ],
+    "hostDependencies": {
+      "cordis": "4.0.0-rc.13",
+      "jsonc-parser": "3.3.1",
+      "schemastery": "3.18.0",
+      "@auto-mas/plugin-sdk": "0.1.0"
+    }
+  },
+  "peerDependencies": {
+    "@auto-mas/plugin-sdk": "0.1.0"
+  },
+  "packageManager": "yarn@4.14.1",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "node build.mjs"
+  },
+  "devDependencies": {
+    "@auto-mas/plugin-sdk": "0.1.0",
+    "@element-plus/icons-vue": "2.3.2",
+    "@types/node": "24.19.2",
+    "@vitejs/plugin-vue": "6.0.11",
+    "cordis": "4.0.0-rc.13",
+    "element-plus": "2.14.8",
+    "jsonc-parser": "3.3.1",
+    "schemastery": "3.18.0",
+    "typescript": "6.0.2",
+    "vite": "8.3.8",
+    "vue": "3.5.46"
+  }
+}

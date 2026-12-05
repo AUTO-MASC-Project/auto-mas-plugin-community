@@ -1,0 +1,58 @@
+.management-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--mas-surface);
+}
+.management-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  min-height: 56px;
+  padding: 14px 18px;
+}
+.management-heading h2 { font-size: 16px; }
+.management-heading .el-input { width: min(100%, 17rem); }
+.management-heading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.management-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.management-empty { padding: 26px 16px; color: var(--muted); text-align: center; font-size: 13px; line-height: 1.65; }
+.management-error { margin: 0 16px 12px; width: auto; }
+.management-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.management-actions .el-button { margin-left: 0; }
+.management-status { flex: none; }
+.management-log {
+  max-height: 65vh;
+  margin: 0;
+  padding: 16px 18px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--mas-console);
+  color: var(--mas-console-text);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.management-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--mas-selected);
+  color: var(--mas-primary);
+  font-size: 20px;
+}
+@media (max-width: 560px) {
+  .management-heading { padding-inline: 13px; }
+  .management-heading .el-input { width: 100%; }
+  .management-actions .el-button { min-height: 40px; }
+}
