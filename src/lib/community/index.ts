@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type { Feature } from '@auto-mas/plugin-sdk/server/features'
-import type { Notification } from '@auto-mas/plugin-sdk/server/notifications/service'
+import type { NoticeLevel, NotificationService, SourceNotice } from '@auto-mas/plugin-sdk/server/notifications/service'
 import { Schema } from '@auto-mas/plugin-sdk/server/schema'
 import type { Row, Store } from '@auto-mas/plugin-sdk/server/storage'
 import { cloudGenshinProvider } from './cloud-genshin.ts'
@@ -130,7 +130,7 @@ export class CommunitySignIn {
   private readonly passwordLogins = new Map<string, Promise<unknown>>()
   private sweeping?: Promise<boolean>
   private manualBatch?: Promise<BatchRow[]>
-  private reportBatch: (notification: Notification) => void = () => {}
+  private reportBatch: (notice: SourceNotice) => void = () => {}
 
   constructor(dataDir: string, store: Store, request: typeof fetch = fetch, clock = () => new Date(),
     pause?: (signal: AbortSignal) => Promise<void>, gachaEnabled = false) {
@@ -296,7 +296,7 @@ export class CommunitySignIn {
 
   cancelMiyousheMissions(id: string, sessionId: string) { this.missions.cancel(id, sessionId) }
 
-  onBatch(callback: (notification: Notification) => void) { this.reportBatch = callback }
+  onBatch(callback: (notice: SourceNotice) => void) { this.reportBatch = callback }
 
   gachaRoles() {
     this.assertGacha()
@@ -834,10 +834,12 @@ export class CommunitySignIn {
     const already = rows.filter(row => row.status === 'already').length
     const verification = rows.filter(row => row.status === 'verification').length
     const failed = rows.length - successful - already - verification
-    const text = [`成功 ${successful} · 已签到 ${already} · 失败 ${failed} · 需验证 ${verification}`,
-      ...rows.map(row => `${row.platform} / ${row.game} · ${row.name}：${signLabels[row.status]} · ${row.message}`)].join('\n')
-    this.reportBatch({ id: randomUUID(), type: 'community', title, text, failed: failed + verification > 0, time: this.clock().toISOString(),
-      payload: { type: 'community.sign.finished', source, successful, already, failed, verification, rows } })
+    const text = batchText(`成功 ${successful} · 已签到 ${already} · 失败 ${failed} · 需验证 ${verification}`,
+      rows.map(row => `${row.platform} / ${row.game} · ${row.name}：${signLabels[row.status]} · ${row.message}`))
+    const level: NoticeLevel = failed > 0 ? 'error' : verification > 0 ? 'warning' : 'success'
+    const batch = randomUUID()
+    this.reportBatch({ key: 'sign.finished', id: `community:sign.finished:${batch}`, instance: batch, level, title,
+      body: text, fields: { 成功: successful, 已签到: already, 失败: failed, 需验证: verification }, time: this.clock().toISOString() })
   }
 
   async runAll(source: 'manual' | 'startup' = 'manual') {
@@ -902,13 +904,31 @@ export class CommunitySignIn {
   }
 }
 
+/** Joins the summary line and the per-row lines within the host's body limit, noting how many rows were left out. */
+function batchText(summary: string, lines: string[], limit = 2000) {
+  let text = summary
+  for (const [index, line] of lines.entries()) {
+    const rest = lines.length - index - 1
+    const next = `${text}\n${line}`
+    const tail = rest ? `\n其余 ${rest} 项略`.length : 0
+    if (next.length + tail > limit) return `${text}\n其余 ${lines.length - index} 项略`
+    text = next
+  }
+  return text
+}
+
 export function createCommunityFeature(dataDir: string, publish: () => void = () => {}, consumeStartup = () => true): Feature {
   return {
     id: 'community', name: '游戏社区', description: '多游戏签到、体力与日常进度',
     component: { Config, inject: ['mas.ui', 'mas.storage-core'], apply(ctx: Context, config: ReturnType<typeof Config>) {
       const community = new CommunitySignIn(dataDir, ctx.get('mas.storage-core') as Store, fetch, undefined, undefined, config.arknightsGacha)
-      community.onBatch(notification => {
-        void ctx.parallel('mas/community-signed', notification).catch(() => ctx.logger.warn('无法提交游戏社区签到汇总'))
+      ctx.inject(['mas.notifications'], scope => {
+        const service = scope.get('mas.notifications') as NotificationService
+        const notices = service.catalog(scope, 'community', [{ key: 'sign.finished', title: '游戏社区签到汇总', level: 'success' }], { label: '游戏社区' })
+        community.onBatch(notice => {
+          void notices.emit(notice).catch(() => scope.logger.warn('无法提交游戏社区签到汇总'))
+        })
+        scope.effect(() => () => community.onBatch(() => {}))
       })
       ctx.effect(() => {
         let stopped = false
