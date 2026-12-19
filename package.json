@@ -65,7 +65,7 @@
     "prepack": "node build.mjs"
   },
   "devDependencies": {
-    "@auto-mas/plugin-sdk": "0.1.7",
+    "@auto-mas/plugin-sdk": "0.2.0",
     "@element-plus/icons-vue": "2.3.2",
     "@types/node": "24.19.2",
     "@vitejs/plugin-vue": "6.0.11",
