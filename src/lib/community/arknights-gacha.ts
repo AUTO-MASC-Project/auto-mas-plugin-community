@@ -1,6 +1,6 @@
 // Protocol compatibility reference: AceDroidX/arknights-gacha-export (API.md, Arknights section).
 import { createHash } from 'node:crypto'
-import type { Store } from '@auto-mas/plugin-sdk/server/storage'
+import type { DatabaseTransaction, MasDatabase } from '@auto-mas/plugin-sdk/server/database'
 import { ProviderError, providerObject, readProviderJson, readProviderJsonWithHeaders, type ProviderContext } from './provider.ts'
 
 const accountOrigin = 'https://as.hypergryph.com'
@@ -13,6 +13,15 @@ const maxPagesPerCategory = 40
 type Role = { id: string; roleUid: string; server?: string }
 type Character = { id: string; roleId: string; roleUid: string; category: string; pool: string; poolId: string;
   time: number; position: number; character: string; rarity: number }
+type Cursor = { id: string; time: number; position: number }
+
+declare module '@auto-mas/plugin-sdk/server/database' {
+  interface MasTables {
+    'community-arknights-gacha': Character
+    /** Where an interrupted category read continues. The id is `<role>:<role UID>:<category>`. */
+    'community-gacha-cursors': Cursor
+  }
+}
 
 const field = (input: unknown) => typeof input === 'string' || typeof input === 'number' ? String(input).trim() : ''
 const headerToken = /^[\x21-\x7e]{1,4096}$/u
@@ -91,23 +100,23 @@ function recordsForPage(role: Role, category: string, entries: unknown[]): Chara
 }
 
 export class ArknightsGacha {
-  private readonly store: Store
+  private readonly database: MasDatabase
   private readonly running = new Map<string, Promise<{ added: number; read: number; warnings: string[] }>>()
 
-  constructor(store: Store) { this.store = store }
+  constructor(database: MasDatabase) { this.database = database }
 
   busy(id: string) { return this.running.has(id) }
 
   async settle() { await Promise.allSettled(this.running.values()) }
 
-  remove(roleId: string) {
-    for (const row of this.store.list<Character>(recordsTable)) if (row.roleId === roleId) this.store.remove(recordsTable, row.id)
-    for (const row of this.store.list(cursors)) if (row.id.startsWith(`${roleId}:`)) this.store.remove(cursors, row.id)
+  async remove(roleId: string, tx: DatabaseTransaction) {
+    for (const row of await tx.list(recordsTable, { where: { roleId }, fields: ['id'] })) await tx.remove(recordsTable, row.id)
+    for (const row of await tx.list(cursors, { fields: ['id'] })) if (row.id.startsWith(`${roleId}:`)) await tx.remove(cursors, row.id)
   }
 
-  query(role: Role, pool: string, page: number) {
+  async query(role: Role, pool: string, page: number) {
     if (!Number.isInteger(page) || page < 1 || page > 100_000) throw new Error('寻访记录页码无效')
-    const all = this.store.list<Character>(recordsTable).filter(row => row.roleId === role.id && row.roleUid === role.roleUid)
+    const all = await this.database.list(recordsTable, { where: { roleId: role.id, roleUid: role.roleUid } })
     const pools = [...new Map(all.map(row => [row.poolId, { id: row.poolId, title: row.pool }])).values()]
     const filtered = (pool ? all.filter(row => row.poolId === pool) : all)
       .sort((a, b) => b.time - a.time || b.position - a.position || a.id.localeCompare(b.id))
@@ -157,7 +166,7 @@ export class ArknightsGacha {
   private async fetchCategory(role: Role, category: string, headers: Record<string, string>, context: ProviderContext,
     progress: (added: number, read: number) => void) {
     const storageKey = `${role.id}:${role.roleUid}:${category}`
-    let cursor = this.store.get<{ id: string; time: number; position: number }>(cursors, storageKey)
+    let cursor = await this.database.get(cursors, storageKey)
     const url = new URL('/user/api/inquiry/gacha/history', gameOrigin)
     url.search = new URLSearchParams({ uid: role.roleUid, category, size: '50' }).toString()
     for (let page = 0; page < maxPagesPerCategory; page++) {
@@ -168,20 +177,20 @@ export class ArknightsGacha {
       const last = rows.at(-1)
       if (data.hasMore && (!last || last.time === cursor?.time && last.position === cursor.position)) throw new ProviderError('明日方舟寻访分页未前进')
       context.signal.throwIfAborted()
-      const added = this.store.transaction(() => {
+      const added = await this.database.transaction(async tx => {
         let count = 0
         for (const row of rows) {
-          if (!this.store.get(recordsTable, row.id)) count++
-          this.store.put<Character>(recordsTable, row)
+          if (!await tx.get(recordsTable, row.id)) count++
+          await tx.put(recordsTable, row)
         }
-        if (!data.hasMore) this.store.remove(cursors, storageKey)
+        if (!data.hasMore) await tx.remove(cursors, storageKey)
         return count
       })
       progress(added, rows.length)
       if (!data.hasMore || !last) return false
       cursor = { id: storageKey, time: last.time, position: last.position }
     }
-    if (cursor) this.store.put(cursors, cursor)
+    if (cursor) await this.database.put(cursors, cursor)
     return true
   }
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Store } from '@auto-mas/plugin-sdk/server/storage'
+import type { MasDatabase } from '@auto-mas/plugin-sdk/server/database'
 import { heyboxDerivedPrefix, prepareHeybox } from './endfield-heybox.ts'
 import { providerObject } from './provider.ts'
 
@@ -15,6 +15,10 @@ const pageSize = 40
 export type ArchiveRecord = { game: string; playerUid: string; id: string; poolType: string; poolName: string; name: string;
   itemId: string; itemType: string; rarity: number; time: string; timezone: number; lang: string; isFree: boolean; kind: string }
 type StoredRecord = Omit<ArchiveRecord, 'id'> & { id: string; drawId: string; timestamp: number }
+
+declare module '@auto-mas/plugin-sdk/server/database' {
+  interface MasTables { 'community-gacha-archive': StoredRecord }
+}
 
 export const archiveText = (value: unknown) => typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : ''
 
@@ -74,21 +78,21 @@ function importFormat(payload: string, game: string) {
 }
 
 export class GachaArchive {
-  private readonly store: Store
-  constructor(store: Store) { this.store = store }
+  private readonly database: MasDatabase
+  constructor(database: MasDatabase) { this.database = database }
 
   import(payload: string, game: string) {
     return this.merge(importFormat(payload, game))
   }
 
-  importHeybox(payload: string, boxId: string, uid: string) {
-    const official = this.export('endfield', uid).records.filter(row => !row.kind.startsWith('heybox') && !row.id.startsWith(heyboxDerivedPrefix))
+  async importHeybox(payload: string, boxId: string, uid: string) {
+    const official = (await this.export('endfield', uid)).records.filter(row => !row.kind.startsWith('heybox') && !row.id.startsWith(heyboxDerivedPrefix))
     const { records, warnings } = prepareHeybox(payload, boxId, uid, official)
     const pools = new Set(records.map(row => row.poolType))
-    return { ...this.write(records, row => this.isHeyboxDerived(row, uid) && pools.has(row.poolType)), warnings }
+    return { ...await this.write(records, row => this.isHeyboxDerived(row, uid) && pools.has(row.poolType)), warnings }
   }
 
-  revokeHeybox(uid: string) {
+  async revokeHeybox(uid: string) {
     if (!/^\d{1,32}$/.test(uid)) throw new Error('请选择需要撤销的终末地角色')
     return this.write([], row => this.isHeyboxDerived(row, uid))
   }
@@ -99,7 +103,7 @@ export class GachaArchive {
 
   merge(rows: unknown[]) { return this.write(rows) }
 
-  private write(rows: unknown[], replace?: (row: StoredRecord) => boolean) {
+  private async write(rows: unknown[], replace?: (row: StoredRecord) => boolean) {
     if (rows.length > maxRows) throw new Error('抽卡记录超过 20 万条')
     const normalized = new Map<string, StoredRecord>()
     for (const value of rows) {
@@ -107,26 +111,26 @@ export class GachaArchive {
       const id = createHash('sha256').update(JSON.stringify([row.game, row.playerUid, row.poolType, drawId])).digest('hex')
       normalized.set(id, { ...row, id, drawId, timestamp: timestamp(row.time, row.timezone) })
     }
-    return this.store.transaction(() => {
-      const all = this.store.list<StoredRecord>(collection)
+    return this.database.transaction(async tx => {
+      const all = await tx.list(collection)
       const existing = new Set(all.map(row => row.id))
       const replaced = replace ? all.filter(replace) : []
       const added = [...normalized.keys()].filter(id => !existing.has(id)).length
       const removed = replaced.filter(row => !normalized.has(row.id)).length
       if (existing.size + added - removed > maxRows) throw new Error('抽卡记录超过 20 万条')
-      for (const row of replaced) if (!normalized.has(row.id)) this.store.remove(collection, row.id)
-      for (const row of normalized.values()) this.store.put(collection, row)
+      for (const row of replaced) if (!normalized.has(row.id)) await tx.remove(collection, row.id)
+      for (const row of normalized.values()) await tx.put(collection, row)
       return { added, read: rows.length, removed }
     })
   }
 
-  private rows(game: string) {
+  private async rows(game: string) {
     if (!archiveGames.has(game)) throw new Error('请选择支持的游戏')
-    return this.store.list<StoredRecord>(collection).filter(row => row.game === game)
+    return this.database.list(collection, { where: { game } })
   }
 
-  list(game: string, uid: string, pool: string, page: number) {
-    const rows = this.rows(game)
+  async list(game: string, uid: string, pool: string, page: number) {
+    const rows = await this.rows(game)
     const uids = [...new Set(rows.map(row => row.playerUid))].sort()
     const playerRows = uid ? rows.filter(row => row.playerUid === uid) : rows
     const pools = [...new Map(playerRows.map(row => [row.poolType, row.poolName || row.poolType]))].map(([id, label]) => ({ id, label }))
@@ -137,8 +141,8 @@ export class GachaArchive {
       rows: filtered.slice(offset, offset + pageSize).map(({ drawId, ...row }) => ({ ...row, id: row.id })) }
   }
 
-  export(game: string, uid: string) {
-    const records = this.rows(game).filter(row => !uid || row.playerUid === uid).map(({ drawId, timestamp, ...row }) => ({ ...row, id: drawId }))
+  async export(game: string, uid: string) {
+    const records = (await this.rows(game)).filter(row => !uid || row.playerUid === uid).map(({ drawId, timestamp, ...row }) => ({ ...row, id: drawId }))
     return { format: 'BMASC', records }
   }
 }

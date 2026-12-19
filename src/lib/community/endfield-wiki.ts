@@ -1,5 +1,5 @@
 // AKEData table layout checked against Better-MAS-Tools d6de12d, app/tools/akedata_client.py.
-import type { Store } from '@auto-mas/plugin-sdk/server/storage'
+import type { MasDatabase } from '@auto-mas/plugin-sdk/server/database'
 import { endfieldAliases } from './endfield-aliases.ts'
 import { providerObject, readProviderJson, type ProviderContext } from './provider.ts'
 
@@ -11,6 +11,10 @@ const tables = ['I18nTextTable_CN', 'CharacterTable', 'CharGrowthTable', 'Weapon
   'EquipSuitTable', 'DungeonTable', 'EnemyTemplateDisplayInfoTable', 'EnemyAbilityDescTable', 'SkillPatchTable'] as const
 type Row = { id: string; kind: string; title: string; description: string; aliases: string[]; details: { label: string; value: string }[] }
 type Snapshot = { id: 'latest'; version: string; fetchedAt: number; rows: Row[] }
+
+declare module '@auto-mas/plugin-sdk/server/database' {
+  interface MasTables { 'community-endfield-wiki': Snapshot }
+}
 type Table = Record<string, unknown>
 
 function scalar(input: unknown) {
@@ -116,21 +120,21 @@ function near(left: string, right: string) {
 }
 
 export class EndfieldWiki {
-  private readonly store: Store
+  private readonly database: MasDatabase
   private readonly context: () => ProviderContext
   private pending?: Promise<Snapshot>
 
-  constructor(store: Store, context: () => ProviderContext) { this.store = store; this.context = context }
+  constructor(database: MasDatabase, context: () => ProviderContext) { this.database = database; this.context = context }
 
-  status() {
-    const snapshot = this.store.get<Snapshot>(collection, 'latest')
+  async status() {
+    const snapshot = await this.database.get(collection, 'latest')
     return { ready: !!snapshot, version: snapshot?.version, fetchedAt: snapshot?.fetchedAt,
       categories: [...categories].map(([id, label]) => ({ id, label, count: snapshot?.rows.filter(row => row.kind === id).length ?? 0 })) }
   }
 
-  search(query: string, kind: string, page: number) {
+  async search(query: string, kind: string, page: number) {
     const term = normalized(query).slice(0, 100)
-    const rows = this.store.get<Snapshot>(collection, 'latest')?.rows ?? []
+    const rows = (await this.database.get(collection, 'latest'))?.rows ?? []
     const found = rows.filter(row => !kind || row.kind === kind).map(row => {
       const keys = [row.title, ...row.aliases, row.id.split(':')[1]].map(normalized)
       const score = !term || keys.includes(term) ? 0 : keys.some(name => name.startsWith(term)) ? 1
@@ -142,7 +146,7 @@ export class EndfieldWiki {
 
   async sync() {
     const pending = this.pending ??= this.load()
-    try { await pending; return this.status() }
+    try { await pending; return await this.status() }
     finally { if (this.pending === pending) this.pending = undefined }
   }
 
@@ -154,7 +158,7 @@ export class EndfieldWiki {
     const id = scalar(version?.id)
     const path = scalar(version?.tableCfgPath)
     if (!id || !/^public\/[\w.-]+\/[\w.-]+\/TableCfg$/u.test(path)) throw new Error('终末地数据源版本清单无效')
-    const existing = this.store.get<Snapshot>(collection, 'latest')
+    const existing = await this.database.get(collection, 'latest')
     if (existing?.version === id) return existing
     const result: Partial<Record<(typeof tables)[number], Table>> = {}
     for (let index = 0; index < tables.length; index += 3) {
@@ -163,7 +167,7 @@ export class EndfieldWiki {
       }))
     }
     context.signal.throwIfAborted()
-    return this.store.put(collection, build(id, this.context().now.getTime(), result as Record<(typeof tables)[number], Table>))
+    return this.database.put(collection, build(id, this.context().now.getTime(), result as Record<(typeof tables)[number], Table>))
   }
 
   settle() { return this.pending?.then(() => undefined, () => undefined) }

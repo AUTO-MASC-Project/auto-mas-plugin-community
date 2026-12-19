@@ -1,5 +1,5 @@
 import { ProviderError, providerObject, readProviderJson, type ProviderContext } from './provider.ts'
-import type { Store } from '@auto-mas/plugin-sdk/server/storage'
+import type { MasDatabase } from '@auto-mas/plugin-sdk/server/database'
 
 // Public JSON feeds documented at https://starrailassistant.top/reference/public-api/.
 const feeds = new Map([
@@ -24,6 +24,10 @@ function moment(input: unknown) {
 type CalendarEvent = { title: string; description: string; kind: string; start: number; end: number }
 type Snapshot = { id: string; fetchedAt: number; version: string; versionName: string; events: CalendarEvent[] }
 
+declare module '@auto-mas/plugin-sdk/server/database' {
+  interface MasTables { 'community-calendar': Snapshot }
+}
+
 function parse(id: string, payload: Record<string, unknown>, fetchedAt: number): Snapshot {
   if (!Array.isArray(payload.activities)) throw new ProviderError('活动源未返回有效的活动列表')
   const events = payload.activities.slice(0, 400).map(providerObject).flatMap(item => {
@@ -39,13 +43,13 @@ function parse(id: string, payload: Record<string, unknown>, fetchedAt: number):
 }
 
 export class CommunityCalendar {
-  private readonly store: Store
+  private readonly database: MasDatabase
   private readonly context: () => ProviderContext
   private readonly pending = new Map<string, Promise<Snapshot>>()
   private readonly failures = new Map<string, number>()
 
-  constructor(store: Store, context: () => ProviderContext) {
-    this.store = store
+  constructor(database: MasDatabase, context: () => ProviderContext) {
+    this.database = database
     this.context = context
   }
 
@@ -55,7 +59,7 @@ export class CommunityCalendar {
     if (!feeds.has(id)) throw new Error('此游戏尚未提供活动日历')
     const context = this.context()
     const now = context.now.getTime()
-    const cached = this.store.get<Snapshot>(collection, id)
+    const cached = await this.database.get(collection, id)
     if (cached && cached.fetchedAt + ttl > now) return { ...cached, stale: false }
     if ((this.failures.get(id) ?? 0) > now) return this.afterFailure(now, cached)
     let pending = this.pending.get(id)
@@ -81,7 +85,7 @@ export class CommunityCalendar {
   private async load(id: string, context: ProviderContext) {
     const data = await readProviderJson(context, `https://starrailassistant.top/api/v1/activity/${id}.json`, { headers: { Accept: 'application/json' } })
     context.signal.throwIfAborted()
-    return this.store.put(collection, parse(id, data, this.context().now.getTime()))
+    return this.database.put(collection, parse(id, data, this.context().now.getTime()))
   }
 
   settle() { return Promise.allSettled(this.pending.values()) }

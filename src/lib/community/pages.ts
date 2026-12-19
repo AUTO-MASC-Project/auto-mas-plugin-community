@@ -410,9 +410,9 @@ export function communityPages(ctx: Context, community: CommunitySignIn, publish
       id: text(input, 'id', '用户 ID', false) || undefined,
       name: text(input, 'name', '用户称呼'),
     }),
-    'community.user.remove': input => {
+    'community.user.remove': async input => {
       if (input.confirmed !== true) throw new Error('请确认删除社区用户')
-      community.removeUser(text(input, 'id', '用户 ID'))
+      await community.removeUser(text(input, 'id', '用户 ID'))
     },
     'community.credential.save': input => community.saveCredential({
       id: text(input, 'id', '凭据 ID', false) || undefined,
@@ -421,9 +421,9 @@ export function communityPages(ctx: Context, community: CommunitySignIn, publish
       name: text(input, 'name', '凭据称呼'),
       credential: text(input, 'credential', '社区凭据', false) || undefined,
     }),
-    'community.credential.remove': input => {
+    'community.credential.remove': async input => {
       if (input.confirmed !== true) throw new Error('请确认删除社区凭据')
-      community.removeCredential(text(input, 'id', '凭据 ID'))
+      await community.removeCredential(text(input, 'id', '凭据 ID'))
     },
     'community.save': input => community.save({
       id: text(input, 'id', '账号 ID', false) || undefined,
@@ -454,9 +454,9 @@ export function communityPages(ctx: Context, community: CommunitySignIn, publish
       return community.toggle(idOf(input), value)
     },
     'community.schedule': input => community.schedule(idOf(input), input.daily === true ? text(input, 'time', '签到时间') : undefined),
-    'community.remove': input => {
+    'community.remove': async input => {
       if (input.confirmed !== true) throw new Error('请确认删除社区账号')
-      community.remove(idOf(input))
+      await community.remove(idOf(input))
     },
     'community.activity.refresh': async input => {
       const result = await community.refreshActivity(idOf(input))
