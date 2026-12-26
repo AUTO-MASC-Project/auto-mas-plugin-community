@@ -978,7 +978,10 @@ export function createCommunityFeature(dataDir: string, publish: () => void = ()
   return {
     id: 'community', name: '游戏社区', description: '多游戏签到、体力与日常进度',
     component: { Config, inject: ['mas.ui', 'mas.database'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
-      const community = await CommunitySignIn.open(dataDir, database(ctx), fetch, undefined, undefined, config.arknightsGacha)
+      // 关闭动作在打开之前就登记，启动途中停用插件时资源照样归还。
+      let opening: Promise<CommunitySignIn> | undefined
+      ctx.effect(() => async () => { await opening?.then(opened => opened.close(), () => {}) })
+      const community = await (opening = CommunitySignIn.open(dataDir, database(ctx), fetch, undefined, undefined, config.arknightsGacha))
       ctx.inject(['mas.notifications'], scope => {
         const service = scope.get('mas.notifications') as NotificationService
         const notices = service.catalog(scope, 'community', [{ key: 'sign.finished', title: '游戏社区签到汇总', level: 'success' }], { label: '游戏社区' })
@@ -1003,7 +1006,7 @@ export function createCommunityFeature(dataDir: string, publish: () => void = ()
           if (!stopped) ctx.logger.warn('无法完成游戏社区启动签到')
         }).finally(() => { if (!stopped) tick() })
         else tick()
-        return async () => { stopped = true; clearInterval(timer); await community.close() }
+        return () => { stopped = true; clearInterval(timer) }
       })
       communityPages(ctx, community, publish)
     } },
