@@ -30,7 +30,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "AUTO-MAS community Cordis component",
+  "description": "MASzuran community Cordis component",
   "mas": {
     "hidden": false,
     "category": "information",
