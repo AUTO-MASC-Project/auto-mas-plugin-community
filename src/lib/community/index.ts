@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import { database, type Feature } from '@auto-mas/plugin-sdk/server/features'
 import type { NoticeLevel, NotificationService, SourceNotice } from '@auto-mas/plugin-sdk/server/notifications/service'
+import { network } from '@auto-mas/plugin-sdk/server/network'
 import { Schema } from '@auto-mas/plugin-sdk/server/schema'
 import type { DatabaseMirror, DatabaseTransaction, MasDatabase, Row } from '@auto-mas/plugin-sdk/server/database'
 import { cloudGenshinProvider } from './cloud-genshin.ts'
@@ -161,7 +162,7 @@ export class CommunitySignIn {
   private reportBatch: (notice: SourceNotice) => void = () => {}
 
   /** Upgrades legacy accounts and loads the community configuration into memory. Call `close` when done. */
-  static async open(dataDir: string, database: MasDatabase, request: typeof fetch = fetch, clock = () => new Date(),
+  static async open(dataDir: string, database: MasDatabase, request: typeof fetch, clock = () => new Date(),
     pause?: (signal: AbortSignal) => Promise<void>, gachaEnabled = false) {
     const isLegacy = (account: LegacyAccount) => !account.userId || !account.credentialId || !!account.credential
     if ((await database.list(accountTable) as LegacyAccount[]).some(isLegacy)) await database.transaction(async tx => {
@@ -196,7 +197,7 @@ export class CommunitySignIn {
   }
 
   /** Prefer `CommunitySignIn.open`, which upgrades legacy accounts and creates `mirrors`. */
-  constructor(dataDir: string, database: MasDatabase, mirrors: Mirrors, request: typeof fetch = fetch, clock = () => new Date(),
+  constructor(dataDir: string, database: MasDatabase, mirrors: Mirrors, request: typeof fetch, clock = () => new Date(),
     pause?: (signal: AbortSignal) => Promise<void>, gachaEnabled = false) {
     this.gachaEnabled = gachaEnabled
     this.gacha = new ArknightsGacha(database)
@@ -977,11 +978,11 @@ function batchText(summary: string, lines: string[], limit = 2000) {
 export function createCommunityFeature(dataDir: string, publish: () => void = () => {}, consumeStartup = () => true): Feature {
   return {
     id: 'community', name: '游戏社区', description: '多游戏签到、体力与日常进度',
-    component: { Config, inject: ['mas.ui', 'mas.database'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
+    component: { Config, inject: ['mas.ui', 'mas.database', 'mas.network'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
       // 关闭动作在打开之前就登记，启动途中停用插件时资源照样归还。
       let opening: Promise<CommunitySignIn> | undefined
       ctx.effect(() => async () => { await opening?.then(opened => opened.close(), () => {}) })
-      const community = await (opening = CommunitySignIn.open(dataDir, database(ctx), fetch, undefined, undefined, config.arknightsGacha))
+      const community = await (opening = CommunitySignIn.open(dataDir, database(ctx), network(ctx).fetch, undefined, undefined, config.arknightsGacha))
       ctx.inject(['mas.notifications'], scope => {
         const service = scope.get('mas.notifications') as NotificationService
         const notices = service.catalog(scope, 'community', [{ key: 'sign.finished', title: '游戏社区签到汇总', level: 'success' }], { label: '游戏社区' })

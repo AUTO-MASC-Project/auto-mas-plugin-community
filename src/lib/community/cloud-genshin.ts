@@ -50,7 +50,7 @@ async function freeTime(context: ProviderContext, token: string) {
 
 // Request methods and response fields follow the original AUTO-MAS Cloud Genshin provider.
 export async function signInCloudGenshin(
-  credential: string, signal: AbortSignal, request: typeof fetch = fetch,
+  credential: string, signal: AbortSignal, request: typeof fetch,
   pause: (signal: AbortSignal) => Promise<void> = signal => wait(1000, undefined, { signal }),
 ): Promise<CloudResult> {
   try {
