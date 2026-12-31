@@ -130,19 +130,27 @@ onBeforeUnmount(() => { disposed = true; loadRequest?.abort(); gamesRequest?.abo
       <el-select v-model="game" aria-label="游戏" :disabled="busy">
         <el-option v-for="item in games" :key="item.id" :label="item.label" :value="item.id" />
       </el-select>
-      <input ref="upload" type="file" accept=".json,application/json" hidden @change="importFile">
-      <el-button :disabled="busy" @click="upload?.click()">导入抽卡 JSON</el-button>
-      <el-button :disabled="busy || !data.total" @click="exportFile">导出 BMASC JSON</el-button>
-      <el-button v-if="game === 'endfield'" :disabled="busy" @click="openHeybox">小黑盒补录</el-button>
-      <el-button v-if="game === 'endfield' && uid" :disabled="busy" @click="revokeHeybox">撤销补录</el-button>
+      <el-button class="archive-export" :disabled="busy || !data.total" @click="exportFile">导出 BMASC JSON</el-button>
     </div>
-    <div v-if="officialLinkSupported" class="archive-link">
-      <el-input v-model="source" type="password" aria-label="官方抽卡记录链接" placeholder="粘贴官方抽卡记录链接" :disabled="busy" />
-      <el-input v-if="game === 'endfield'" v-model="linkUid" aria-label="终末地角色 UID" placeholder="终末地角色 UID" :disabled="busy" />
-      <el-input-number v-if="['genshin', 'starrail', 'zzz'].includes(game)" v-model="timezone" :min="-12" :max="14" aria-label="记录时区 UTC 偏移" :disabled="busy" />
-      <el-button type="primary" :loading="busy" :disabled="!source.trim() || (game === 'endfield' && !linkUid.trim())"
-        @click="mutate('fetch', { source: source.trim(), uid: linkUid.trim(), timezone })">读取官方记录</el-button>
-    </div>
+    <fieldset class="archive-import">
+      <legend>导入记录</legend>
+      <div v-if="officialLinkSupported" class="archive-link">
+        <el-input v-model="source" type="password" aria-label="官方抽卡记录链接" placeholder="粘贴官方抽卡记录链接" :disabled="busy" />
+        <el-input v-if="game === 'endfield'" v-model="linkUid" aria-label="终末地角色 UID" placeholder="终末地角色 UID" :disabled="busy" />
+        <label v-if="['genshin', 'starrail', 'zzz'].includes(game)" class="archive-zone">时区 UTC
+          <el-input-number v-model="timezone" :min="-12" :max="14" controls-position="right" aria-label="记录时区 UTC 偏移" :disabled="busy" />
+        </label>
+        <el-button type="primary" :loading="busy" :disabled="!source.trim() || (game === 'endfield' && !linkUid.trim())"
+          @click="mutate('fetch', { source: source.trim(), uid: linkUid.trim(), timezone })">读取官方记录</el-button>
+      </div>
+      <div class="archive-actions">
+        <span v-if="officialLinkSupported" class="archive-or">也可以从文件导入</span>
+        <input ref="upload" type="file" accept=".json,application/json" hidden @change="importFile">
+        <el-button :disabled="busy" @click="upload?.click()">导入抽卡 JSON</el-button>
+        <el-button v-if="game === 'endfield'" :disabled="busy" @click="openHeybox">小黑盒补录</el-button>
+        <el-button v-if="game === 'endfield' && uid" :disabled="busy" @click="revokeHeybox">撤销补录</el-button>
+      </div>
+    </fieldset>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p v-if="notice" role="status">{{ notice }}</p>
     <ul v-if="warnings.length" class="archive-warnings"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
@@ -199,6 +207,12 @@ onBeforeUnmount(() => { disposed = true; loadRequest?.abort(); gamesRequest?.abo
 .archive-actions .el-button + .el-button { margin-left: 0; }
 .archive-actions .el-select { width: min(100%, 185px); }
 .archive-link .el-input { width: auto; flex: 1 1 190px; }
+.archive-export { margin-left: auto; }
+.archive-import { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--mas-border); border-radius: 10px; }
+.archive-import legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.archive-zone { display: inline-flex; align-items: center; gap: 6px; color: var(--mas-muted); font-size: 12px; white-space: nowrap; }
+.archive-zone .el-input-number { width: 92px; }
+.archive-or { color: var(--mas-muted); font-size: 12px; }
 .archive-warnings { margin: 0; color: var(--mas-muted); }
 .heybox-form { display: grid; gap: 10px; }
 .heybox-form > .el-button { justify-self: start; }
