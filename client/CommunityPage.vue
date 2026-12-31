@@ -841,55 +841,29 @@ async function removeEmptyUser(user: UserInfo) {
   <section class="community-workbench" aria-label="游戏社区工作台" :aria-busy="loading && !workbench.credentials.length">
     <!-- Top Toolbar -->
     <div class="management-panel community-toolbar">
-      <div class="community-filter-row">
-        <div class="community-channel-pills" role="tablist" aria-label="社区平台筛选">
-          <button
-            type="button"
-            class="channel-pill"
-            :class="{ 'channel-pill-active': channelFilter === 'all' }"
-            @click="channelFilter = 'all'"
-          >
-            全部平台
-            <span class="pill-count">{{ workbench.credentials.length }}</span>
-          </button>
-          <button
-            v-for="ch in workbench.channels"
-            :key="ch.id"
-            type="button"
-            class="channel-pill"
-            :class="{ 'channel-pill-active': channelFilter === ch.id }"
-            @click="channelFilter = ch.id"
-          >
-            {{ ch.title }}
-            <span class="pill-count">{{ workbench.credentials.filter(c => c.channelId === ch.id).length }}</span>
-          </button>
-        </div>
-
-        <div class="community-toolbar-actions">
-          <el-input
-            v-model="keyword"
-            :prefix-icon="Search"
-            clearable
-            aria-label="搜索凭据、用户或游戏角色"
-            placeholder="搜索凭据、用户、游戏或 UID"
-            class="community-search"
-          />
-          <el-button :icon="User" @click="userDialogOpen = true">用户管理 ({{ workbench.users.length }})</el-button>
-          <el-button v-if="workbench.gachaEnabled" tag="a" href="/community/gacha">寻访记录</el-button>
-          <el-button v-if="workbench.credentials.some(credential => credential.roles.some(role => role.canSign))"
-            :loading="isBusy('sign:all')" @click="runAllSign">一键签到</el-button>
-          <el-button type="primary" :icon="Plus" @click="openCreateCredential()">添加凭据</el-button>
-        </div>
-      </div>
-
-      <div v-if="workbench.credentials.length" class="community-summary-bar">
-        <span class="summary-meta">
-          共 <strong>{{ workbench.credentials.length }}</strong> 组平台凭据 · <strong>{{ totalRoles }}</strong> 个绑定游戏角色
-        </span>
-        <div class="summary-expand-btns">
-          <el-button size="small" @click="expandAll(true)">全部展开</el-button>
-          <el-button size="small" @click="expandAll(false)">全部收起</el-button>
-        </div>
+      <el-select v-model="channelFilter" class="community-channel" aria-label="社区平台筛选">
+        <el-option value="all" :label="`全部平台（${workbench.credentials.length}）`" />
+        <el-option v-for="ch in workbench.channels" :key="ch.id" :value="ch.id"
+          :label="`${ch.title}（${workbench.credentials.filter(c => c.channelId === ch.id).length}）`" />
+      </el-select>
+      <el-input
+        v-model="keyword"
+        :prefix-icon="Search"
+        clearable
+        aria-label="搜索凭据、用户或游戏角色"
+        placeholder="搜索凭据、用户、游戏或 UID"
+        class="community-search"
+      />
+      <span v-if="workbench.credentials.length" class="summary-meta">
+        <strong>{{ workbench.credentials.length }}</strong> 组凭据 · <strong>{{ totalRoles }}</strong> 个角色
+      </span>
+      <div class="community-toolbar-actions">
+        <el-button v-if="workbench.credentials.length > 1" @click="expandAll(collapsed.size > 0)">{{ collapsed.size ? '全部展开' : '全部收起' }}</el-button>
+        <el-button :icon="User" @click="userDialogOpen = true">用户管理 ({{ workbench.users.length }})</el-button>
+        <el-button v-if="workbench.gachaEnabled" tag="a" href="/community/gacha">寻访记录</el-button>
+        <el-button v-if="workbench.credentials.some(credential => credential.roles.some(role => role.canSign))"
+          :loading="isBusy('sign:all')" @click="runAllSign">一键签到</el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreateCredential()">添加凭据</el-button>
       </div>
     </div>
 
@@ -1429,9 +1403,20 @@ async function removeEmptyUser(user: UserInfo) {
 }
 
 .community-toolbar {
-  display: grid;
-  gap: 12px;
-  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 18px;
+}
+
+.community-channel {
+  width: 160px;
+}
+
+.summary-meta {
+  font-size: 12px;
+  color: var(--mas-muted);
 }
 
 .community-users {
@@ -1445,77 +1430,20 @@ async function removeEmptyUser(user: UserInfo) {
   font-size: 16px;
 }
 
-.community-filter-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.community-channel-pills {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.channel-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--mas-border);
-  border-radius: 999px;
-  background: var(--mas-subtle);
-  color: var(--mas-text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-
-.channel-pill:hover {
-  background: var(--mas-hover);
-  border-color: var(--mas-accent-border);
-}
-
-.channel-pill-active {
-  background: var(--mas-selected);
-  border-color: var(--mas-primary);
-  color: var(--mas-primary);
-  font-weight: 600;
-}
-
-.pill-count {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--mas-surface);
-  color: var(--mas-muted);
-}
-
 .community-toolbar-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
+}
+
+.community-toolbar-actions .el-button {
+  margin-left: 0;
 }
 
 .community-search {
   width: clamp(200px, 24vw, 280px);
-}
-
-.community-summary-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--mas-border);
-  font-size: 12px;
-  color: var(--mas-muted);
 }
 
 .community-empty-card {
@@ -1689,13 +1617,15 @@ async function removeEmptyUser(user: UserInfo) {
 
 .role-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 14px;
 }
 
+/* 只有一两个角色时卡片拉满整行，签到和便笺左右并排。 */
 .role-card {
   display: flex;
-  flex-direction: column;
+  flex-flow: row wrap;
+  align-content: flex-start;
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--mas-border);
@@ -1706,6 +1636,15 @@ async function removeEmptyUser(user: UserInfo) {
 
 .role-card-disabled {
   opacity: 0.72;
+}
+
+.role-card > .role-card-header, .role-card > .role-card-footer, .role-card > .el-alert {
+  flex-basis: 100%;
+}
+
+.role-section {
+  flex: 1 1 280px;
+  align-content: start;
 }
 
 .role-card-header {
@@ -1840,8 +1779,7 @@ async function removeEmptyUser(user: UserInfo) {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid var(--mas-border);
 }
 
@@ -2041,8 +1979,11 @@ async function removeEmptyUser(user: UserInfo) {
   .community-users {
     padding: 12px;
   }
-  .community-search {
+  .community-channel, .community-search {
     width: 100%;
+  }
+  .community-toolbar-actions {
+    margin-left: 0;
   }
   .credential-header,
   .credential-body {

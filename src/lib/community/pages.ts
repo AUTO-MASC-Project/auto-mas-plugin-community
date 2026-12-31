@@ -1,6 +1,6 @@
 import type { Context } from 'cordis'
 import { columns, field, text, ui } from '@auto-mas/plugin-sdk/server/features'
-import type { Component, Field, Input, Page } from '@auto-mas/plugin-sdk/server/ui'
+import type { Component, Field, Input, OperationSpec, Page } from '@auto-mas/plugin-sdk/server/ui'
 import { defaultCredentialName, defaultRoleName, defaultUserName } from './display-names.ts'
 import type { CommunitySignIn } from './index.ts'
 import { archiveGames } from './gacha-archive.ts'
@@ -24,6 +24,39 @@ type AccountRow = ReturnType<CommunitySignIn['list']>[number]
 type UserRow = ReturnType<CommunitySignIn['users']>[number]
 type ChannelRow = ReturnType<CommunitySignIn['channels']>[number]
 type CredentialRow = ReturnType<CommunitySignIn['credentials']>[number]
+
+/** 操作记录和能力列表里显示的名称。 */
+const operations: Record<string, OperationSpec> = {
+  'community.save': { name: '保存游戏角色' },
+  'community.run': { name: '社区角色签到' },
+  'community.run-all': { name: '一键签到' },
+  'community.toggle': { name: '启停游戏角色' },
+  'community.schedule': { name: '设置每日签到时间' },
+  'community.remove': { name: '删除游戏角色', effect: 'destructive' },
+  'community.activity.refresh': { name: '刷新游戏便笺' },
+  'community.qr.start': { name: '生成社区扫码二维码' },
+  'community.qr.poll': { name: '查询社区扫码结果' },
+  'community.qr.cancel': { name: '取消社区扫码登录' },
+  'community.sms.start': { name: '开始社区短信登录' },
+  'community.sms.send': { name: '发送社区短信验证码' },
+  'community.sms.login': { name: '社区短信登录' },
+  'community.sms.cancel': { name: '取消社区短信登录' },
+  'community.password.login': { name: '社区账号密码登录' },
+  'community.missions.run': { name: '执行米游币任务' },
+  'community.missions.verify': { name: '提交米游币任务验证' },
+  'community.missions.cancel': { name: '取消米游币任务' },
+  'community.credential.move': { name: '调整社区凭据顺序' },
+  'community.credential.save': { name: '保存社区凭据' },
+  'community.credential.sync-roles': { name: '同步社区角色' },
+  'community.credential.remove': { name: '删除社区凭据', effect: 'destructive' },
+  'community.user.save': { name: '保存社区用户' },
+  'community.user.remove': { name: '删除社区用户', effect: 'destructive' },
+  'community.archive.import': { name: '导入抽卡记录' },
+  'community.archive.fetch': { name: '读取官方抽卡记录' },
+  'community.archive.heybox': { name: '导入小黑盒寻访记录' },
+  'community.archive.heybox-revoke': { name: '撤销小黑盒寻访记录', effect: 'destructive' },
+  'community.endfield.sync': { name: '同步终末地资料库' },
+}
 
 const sign = { id: 'community.run', label: '签到', visibleWhen: { key: 'canSign', equals: true } }
 const refreshActivity = { id: 'community.activity.refresh', label: '刷新游戏信息', visibleWhen: { key: 'enabled', equals: true } }
@@ -463,6 +496,7 @@ export function communityPages(ctx: Context, community: CommunitySignIn, publish
       return { status: result.status, time: result.time, message: result.status === 'success' ? '游戏信息已更新' : '已记录游戏信息更新结果' }
     },
   }, {
+    operations,
     queries: {
       'community.calendar.games': calendarAccess,
       'community.calendar.events': calendarAccess,
@@ -481,7 +515,7 @@ export function communityPages(ctx: Context, community: CommunitySignIn, publish
       if (result.added) publish()
       return result
     },
-  })
+  }, { operations: { 'community.gacha.sync': { name: '同步明日方舟寻访记录' } } })
 
   registry.pageRoutes(ctx, (path, actor) => {
     if (path !== calendarRoute.path) return
