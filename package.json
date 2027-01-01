@@ -4,7 +4,7 @@
     "type": "git",
     "url": "git+https://github.com/AUTO-MASC-Project/auto-mas-plugin-community.git"
   },
-  "version": "0.7.0",
+  "version": "0.7.1",
   "author": {
     "name": "Alirea",
     "url": "https://github.com/Alirea10"
@@ -53,7 +53,7 @@
     ]
   },
   "peerDependencies": {
-    "@auto-mas/plugin-sdk": "~0.6.0",
+    "@auto-mas/plugin-sdk": "~0.6.1",
     "@auto-mas/runtime": "^0.16.0",
     "cordis": "4.0.0-rc.13",
     "schemastery": "~3.18.0"
@@ -65,7 +65,7 @@
     "prepack": "node build.mjs"
   },
   "devDependencies": {
-    "@auto-mas/plugin-sdk": "0.6.0",
+    "@auto-mas/plugin-sdk": "0.6.1",
     "@element-plus/icons-vue": "2.3.2",
     "@types/node": "24.19.2",
     "@vitejs/plugin-vue": "6.0.11",
