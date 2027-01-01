@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
+import { errorText, type SystemLogger } from '@auto-mas/plugin-sdk/server/logging'
 import { database, type Feature } from '@auto-mas/plugin-sdk/server/features'
 import type { NoticeLevel, NotificationService, SourceNotice } from '@auto-mas/plugin-sdk/server/notifications/service'
 import { network } from '@auto-mas/plugin-sdk/server/network'
@@ -197,6 +198,8 @@ export class CommunitySignIn {
   }
 
   /** Prefer `CommunitySignIn.open`, which upgrades legacy accounts and creates `mirrors`. */
+  private logger?: SystemLogger
+
   constructor(dataDir: string, database: MasDatabase, mirrors: Mirrors, request: typeof fetch, clock = () => new Date(),
     pause?: (signal: AbortSignal) => Promise<void>, gachaEnabled = false) {
     this.gachaEnabled = gachaEnabled
@@ -351,6 +354,8 @@ export class CommunitySignIn {
   cancelMiyousheMissions(id: string, sessionId: string) { this.missions.cancel(id, sessionId) }
 
   onBatch(callback: (notice: SourceNotice) => void) { this.reportBatch = callback }
+
+  logTo(logger: SystemLogger) { this.logger = logger }
 
   gachaRoles() {
     this.assertGacha()
@@ -811,8 +816,10 @@ export class CommunitySignIn {
       const known = error instanceof ProviderError
       outcome = { status: known && error.status === 'verification' ? 'verification' : 'failed',
         message: known ? error.message : '社区签到失败，请检查账号配置和网络' }
+      if (!this.abort.signal.aborted) this.logger?.warn('账号「%s」签到%s：%s', account.name, outcome.status === 'verification' ? '需要验证' : '失败', errorText(error))
     }
     this.abort.signal.throwIfAborted()
+    if (['success', 'already'].includes(outcome.status)) this.logger?.info('账号「%s」%s', account.name, signLabels[outcome.status])
     return this.database.put(resultTable, { id: account.id, day, time: this.clock().toISOString(), ...outcome })
   }
 
@@ -844,6 +851,7 @@ export class CommunitySignIn {
     } catch (error) {
       result = { status: error instanceof ProviderError ? error.status : 'failed', snapshotTime: previous?.snapshotTime,
         metrics: previous?.metrics ?? [], message: error instanceof ProviderError ? error.message : '刷新游戏内信息失败，请检查账号配置和网络' }
+      if (!this.abort.signal.aborted) this.logger?.warn('账号「%s」的游戏内信息刷新失败：%s', account.name, errorText(error))
     }
     this.abort.signal.throwIfAborted()
     return this.database.put(activityTable, { ...result, id: account.id, time: this.clock().toISOString() })
@@ -893,6 +901,7 @@ export class CommunitySignIn {
     const failed = rows.length - successful - already - verification
     const text = batchText(`成功 ${successful} · 已签到 ${already} · 失败 ${failed} · 需验证 ${verification}`,
       rows.map(row => `${row.platform} / ${row.game} · ${row.name}：${signLabels[row.status]} · ${row.message}`))
+    this.logger?.info('%s：成功 %d，已签到 %d，失败 %d，需验证 %d', title, successful, already, failed, verification)
     const level: NoticeLevel = failed > 0 ? 'error' : verification > 0 ? 'warning' : 'success'
     const batch = randomUUID()
     this.reportBatch({ key: 'sign.finished', id: `community:sign.finished:${batch}`, instance: batch, level, title,
@@ -983,28 +992,34 @@ export function createCommunityFeature(dataDir: string, publish: () => void = ()
       let opening: Promise<CommunitySignIn> | undefined
       ctx.effect(() => async () => { await opening?.then(opened => opened.close(), () => {}) })
       const community = await (opening = CommunitySignIn.open(dataDir, database(ctx), network(ctx).fetch, undefined, undefined, config.arknightsGacha))
+      community.logTo(ctx.logger('community'))
       ctx.inject(['mas.notifications'], scope => {
         const service = scope.get('mas.notifications') as NotificationService
         const notices = service.catalog(scope, 'community', [{ key: 'sign.finished', title: '游戏社区签到汇总', level: 'success' }], { label: '游戏社区' })
         community.onBatch(notice => {
-          void notices.emit(notice).catch(() => scope.logger.warn('无法提交游戏社区签到汇总'))
+          void notices.emit(notice).catch(error => scope.logger('community').warn('无法提交游戏社区签到汇总：%s', errorText(error)))
         })
         scope.effect(() => () => community.onBatch(() => {}))
       })
       ctx.effect(() => {
         let stopped = false
         const startup = consumeStartup() && config.signOnStartup
+        let failure = ''
         const tick = () => void community.tickSchedule().then(changed => {
+          failure = ''
           if (changed && !stopped) publish()
-        }).catch(() => {
-          if (!stopped) ctx.logger.warn('无法完成社区签到调度')
+        }).catch(error => {
+          // 每 30 秒检查一次，同样的原因只记一次。
+          const reason = errorText(error)
+          if (!stopped && reason !== failure) ctx.logger('community').warn('无法完成社区签到调度：%s', reason)
+          failure = reason
         })
         const timer = setInterval(tick, 30000)
         timer.unref()
         if (startup) void community.runAll('startup').then(rows => {
           if (rows.length && !stopped) publish()
-        }).catch(() => {
-          if (!stopped) ctx.logger.warn('无法完成游戏社区启动签到')
+        }).catch(error => {
+          if (!stopped) ctx.logger('community').warn('无法完成游戏社区启动签到：%s', errorText(error))
         }).finally(() => { if (!stopped) tick() })
         else tick()
         return () => { stopped = true; clearInterval(timer) }
